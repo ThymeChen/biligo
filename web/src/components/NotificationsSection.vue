@@ -31,9 +31,9 @@ const {
       </el-form-item>
       <el-form-item required label="接口类型">
         <el-radio-group v-model="notificationForm.provider">
+          <el-radio-button label="qq">QQ</el-radio-button>
           <el-radio-button label="pushplus">PushPlus</el-radio-button>
           <el-radio-button label="bark">Bark</el-radio-button>
-          <el-radio-button label="qq">QQ</el-radio-button>
         </el-radio-group>
       </el-form-item>
       <el-form-item required :label="notificationTokenLabel(notificationForm.provider)">

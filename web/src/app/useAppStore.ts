@@ -107,7 +107,7 @@ function createStore() {
 
   const notificationForm = reactive<NotificationInput>({
     name: '',
-    provider: 'pushplus',
+    provider: 'qq',
     config: {
       token: '',
       qq: '',
@@ -813,7 +813,7 @@ function createStore() {
     editingNotificationId.value = null
     Object.assign(notificationForm, {
       name: '',
-      provider: 'pushplus',
+      provider: 'qq',
       config: {
         token: '',
         qq: '',
