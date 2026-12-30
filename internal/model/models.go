@@ -61,6 +61,10 @@ type Announcement struct {
 	Content string `json:"content"`
 }
 
+type NotificationTip struct {
+	Content string `json:"content"`
+}
+
 type SessionSummary struct {
 	Status             string `json:"status"`
 	Message            string `json:"message"`

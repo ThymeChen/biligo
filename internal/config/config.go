@@ -15,15 +15,13 @@ import (
 const (
 	defaultAuthSessionTTL = 24 * time.Hour
 
-	defaultOneBotForwardWSPath = "/"
-	defaultOneBotReverseWSPath = "/onebot/ws"
+	defaultOneBotTimeout = 15 * time.Second
 
-	OneBotModeDisabled  = "disabled"
-	OneBotModeHTTP      = "http"
-	OneBotModeHTTPS     = "https"
-	OneBotModeWS        = "ws"
-	OneBotModeWSS       = "wss"
-	OneBotModeReverseWS = "reverse_ws"
+	defaultNotificationTip = "PushPlus 用 Token 推送；Bark 可填写 App 中的 Token，也可填写自建服务完整推送地址；QQ 会通过服务端配置的 OneBot 服务向绑定的 QQ 号发送私聊消息。"
+
+	OneBotModeDisabled = "disabled"
+	OneBotModeHTTP     = "http"
+	OneBotModeHTTPS    = "https"
 )
 
 type Config struct {
@@ -31,6 +29,7 @@ type Config struct {
 	Database     DatabaseConfig     `yaml:"database"`
 	Auth         AuthConfig         `yaml:"auth"`
 	Announcement AnnouncementConfig `yaml:"announcement"`
+	Notification NotificationConfig `yaml:"notification"`
 	Logging      LoggingConfig      `yaml:"logging"`
 	OneBot       OneBotConfig       `yaml:"onebot"`
 	Path         string             `yaml:"-"`
@@ -56,23 +55,26 @@ type AnnouncementConfig struct {
 	Content string `yaml:"content"`
 }
 
-// OneBotConfig 描述 OneBot v11 连接配置，用于向绑定的 QQ 号推送通知。
+// NotificationConfig 描述通知管理相关配置。
+type NotificationConfig struct {
+	// Tip 是通知管理页面“新增通知接口”表单底部的提示信息。
+	Tip string `yaml:"tip"`
+}
+
+// OneBotConfig 描述 OneBot v11 HTTP API 连接配置，用于向绑定的 QQ 号推送通知。
 type OneBotConfig struct {
-	// Mode 是连接方式开关：disabled、http、https、ws、wss、reverse_ws。
+	// Mode 是连接方式开关：disabled、http、https。
 	Mode string `yaml:"mode"`
-	// Host 和 Port 是 OneBot 服务地址；reverse_ws 模式下为监听地址，Host 可留空。
+	// Host 和 Port 是 OneBot 服务地址。
 	Host string `yaml:"host"`
 	Port int    `yaml:"port"`
-	// WSPath 是 WebSocket 路径；ws/wss 默认 "/"，reverse_ws 默认 "/onebot/ws"。
-	WSPath string `yaml:"ws_path"`
-	// AccessToken 用于 HTTP 与 WebSocket 鉴权。
+	// AccessToken 用于 HTTP API 鉴权。
 	AccessToken string `yaml:"access_token"`
+	// Timeout 是 OneBot HTTP API 请求超时时间，使用 Go duration 格式（如 5s、15s）。
+	Timeout time.Duration `yaml:"timeout"`
 
-	// URL 是 http/https/ws/wss 模式拼接出的完整地址。
+	// URL 是 http/https 模式拼接出的完整地址。
 	URL string `yaml:"-"`
-	// ReverseAddr 和 ReversePath 是 reverse_ws 模式的监听地址与路径。
-	ReverseAddr string `yaml:"-"`
-	ReversePath string `yaml:"-"`
 }
 
 type LoggingConfig struct {
@@ -99,8 +101,12 @@ func Load(path string) (Config, error) {
 		Auth: AuthConfig{
 			SessionTTL: defaultAuthSessionTTL,
 		},
+		Notification: NotificationConfig{
+			Tip: defaultNotificationTip,
+		},
 		OneBot: OneBotConfig{
-			Mode: OneBotModeDisabled,
+			Mode:    OneBotModeDisabled,
+			Timeout: defaultOneBotTimeout,
 		},
 		Logging: LoggingConfig{
 			Levels: LogLevels{"info", "warn", "error"},
@@ -163,19 +169,25 @@ func Load(path string) (Config, error) {
 		}
 		cfg.OneBot.Port = parsed
 	}
-	if oneBotWSPath := strings.TrimSpace(os.Getenv("BILIGO_ONEBOT_WS_PATH")); oneBotWSPath != "" {
-		cfg.OneBot.WSPath = oneBotWSPath
-	}
 	if oneBotToken := strings.TrimSpace(os.Getenv("BILIGO_ONEBOT_TOKEN")); oneBotToken != "" {
 		cfg.OneBot.AccessToken = oneBotToken
 	}
+	if oneBotTimeout := strings.TrimSpace(os.Getenv("BILIGO_ONEBOT_TIMEOUT")); oneBotTimeout != "" {
+		parsed, err := time.ParseDuration(oneBotTimeout)
+		if err != nil {
+			return Config{}, fmt.Errorf("BILIGO_ONEBOT_TIMEOUT 不是有效的时长：%w", err)
+		}
+		cfg.OneBot.Timeout = parsed
+	}
+	if cfg.OneBot.Timeout <= 0 {
+		cfg.OneBot.Timeout = defaultOneBotTimeout
+	}
 	cfg.OneBot.AccessToken = strings.TrimSpace(cfg.OneBot.AccessToken)
 	cfg.OneBot.Host = strings.Trim(strings.TrimSpace(cfg.OneBot.Host), "[]")
-	cfg.OneBot.WSPath = strings.TrimSpace(cfg.OneBot.WSPath)
 
 	mode := normalizeOneBotMode(cfg.OneBot.Mode)
 	if mode == "" {
-		return Config{}, fmt.Errorf("onebot.mode 必须是 disabled、http、https、ws、wss 或 reverse_ws")
+		return Config{}, fmt.Errorf("onebot.mode 必须是 disabled、http 或 https")
 	}
 	cfg.OneBot.Mode = mode
 	if mode != OneBotModeDisabled {
@@ -188,7 +200,7 @@ func Load(path string) (Config, error) {
 		if strings.Contains(cfg.OneBot.Host, "/") {
 			return Config{}, fmt.Errorf("onebot.host 只填写主机名或 IP，不要包含协议或路径")
 		}
-		if mode != OneBotModeReverseWS && cfg.OneBot.Host == "" {
+		if cfg.OneBot.Host == "" {
 			return Config{}, fmt.Errorf("onebot.host 不能为空（%s 模式）", mode)
 		}
 		address := net.JoinHostPort(cfg.OneBot.Host, strconv.Itoa(cfg.OneBot.Port))
@@ -197,16 +209,6 @@ func Load(path string) (Config, error) {
 			cfg.OneBot.URL = "http://" + address
 		case OneBotModeHTTPS:
 			cfg.OneBot.URL = "https://" + address
-		case OneBotModeWS:
-			cfg.OneBot.WSPath = normalizeOneBotWSPath(cfg.OneBot.WSPath, false)
-			cfg.OneBot.URL = "ws://" + address + strings.TrimRight(cfg.OneBot.WSPath, "/")
-		case OneBotModeWSS:
-			cfg.OneBot.WSPath = normalizeOneBotWSPath(cfg.OneBot.WSPath, false)
-			cfg.OneBot.URL = "wss://" + address + strings.TrimRight(cfg.OneBot.WSPath, "/")
-		case OneBotModeReverseWS:
-			cfg.OneBot.WSPath = normalizeOneBotWSPath(cfg.OneBot.WSPath, true)
-			cfg.OneBot.ReverseAddr = address
-			cfg.OneBot.ReversePath = cfg.OneBot.WSPath
 		}
 	}
 
@@ -221,6 +223,10 @@ func Load(path string) (Config, error) {
 		cfg.Auth.SessionTTL = defaultAuthSessionTTL
 	}
 	cfg.Announcement.Content = strings.TrimSpace(cfg.Announcement.Content)
+	cfg.Notification.Tip = strings.TrimSpace(cfg.Notification.Tip)
+	if cfg.Notification.Tip == "" {
+		cfg.Notification.Tip = defaultNotificationTip
+	}
 
 	return cfg, nil
 }
@@ -233,29 +239,9 @@ func normalizeOneBotMode(raw string) string {
 		return OneBotModeHTTP
 	case OneBotModeHTTPS:
 		return OneBotModeHTTPS
-	case "ws", "forward", "forward_ws":
-		return OneBotModeWS
-	case OneBotModeWSS:
-		return OneBotModeWSS
-	case "reverse", "reverse_ws":
-		return OneBotModeReverseWS
 	default:
 		return ""
 	}
-}
-
-func normalizeOneBotWSPath(raw string, reverse bool) string {
-	path := strings.TrimSpace(raw)
-	if path == "" {
-		if reverse {
-			return defaultOneBotReverseWSPath
-		}
-		return defaultOneBotForwardWSPath
-	}
-	if !strings.HasPrefix(path, "/") {
-		path = "/" + path
-	}
-	return path
 }
 
 func (levels *LogLevels) UnmarshalYAML(value *yaml.Node) error {

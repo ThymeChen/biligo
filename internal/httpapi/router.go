@@ -42,13 +42,15 @@ type Handler struct {
 	logger    *applog.Logger
 	notify    notify.Sender
 
-	announcement string
+	announcement    string
+	notificationTip string
 }
 
 type RouterOptions struct {
 	WebFS              fs.FS
 	NotificationSender notify.Sender
 	Announcement       string
+	NotificationTip    string
 }
 
 type Runtime struct {
@@ -79,6 +81,12 @@ func WithNotificationSender(sender notify.Sender) RouterOption {
 func WithAnnouncement(content string) RouterOption {
 	return func(options *RouterOptions) {
 		options.Announcement = content
+	}
+}
+
+func WithNotificationTip(content string) RouterOption {
+	return func(options *RouterOptions) {
+		options.NotificationTip = content
 	}
 }
 
@@ -128,12 +136,14 @@ func NewRuntime(store *store.Store, user *userauth.Manager, logger *applog.Logge
 		logger:    logger,
 		notify:    notificationSender,
 
-		announcement: options.Announcement,
+		announcement:    options.Announcement,
+		notificationTip: options.NotificationTip,
 	}
 	api := router.Group("/api")
 	{
 		api.GET("/health", handler.health)
 		api.GET("/announcement", handler.getAnnouncement)
+		api.GET("/notification-tip", handler.getNotificationTip)
 		api.POST("/user-auth/qr/start", handler.userQRStart)
 		api.POST("/user-auth/qr/poll", handler.userQRPoll)
 
@@ -274,6 +284,10 @@ func recovery(logger *applog.Logger) gin.HandlerFunc {
 
 func (h *Handler) getAnnouncement(c *gin.Context) {
 	c.JSON(http.StatusOK, model.Announcement{Content: h.announcement})
+}
+
+func (h *Handler) getNotificationTip(c *gin.Context) {
+	c.JSON(http.StatusOK, model.NotificationTip{Content: h.notificationTip})
 }
 
 func (h *Handler) health(c *gin.Context) {

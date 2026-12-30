@@ -262,9 +262,10 @@ func newRuntime(ctx context.Context, configPath string, consoleWriter io.Writer)
 		logger.Infof("Web 控制台未嵌入，仅启用 API 服务。")
 	}
 	routerOptions = append(routerOptions, httpapi.WithAnnouncement(cfg.Announcement.Content))
+	routerOptions = append(routerOptions, httpapi.WithNotificationTip(cfg.Notification.Tip))
 
 	// 用配置文件中的 OneBot 连接信息构造通知发送器，供 QQ 类型通知使用。
-	notificationSender := notify.NewHTTPSender(nil)
+	notificationSender := notify.NewHTTPSender(&http.Client{Timeout: cfg.OneBot.Timeout})
 	notificationSender.OneBotAccessToken = cfg.OneBot.AccessToken
 	routerOptions = append(routerOptions, httpapi.WithNotificationSender(notificationSender))
 
@@ -296,30 +297,7 @@ func newRuntime(ctx context.Context, configPath string, consoleWriter io.Writer)
 	switch cfg.OneBot.Mode {
 	case config.OneBotModeHTTP, config.OneBotModeHTTPS:
 		notificationSender.OneBotAPIURL = cfg.OneBot.URL
-		logger.Infof("OneBot 使用 HTTP API：%s。", cfg.OneBot.URL)
-	case config.OneBotModeWS, config.OneBotModeWSS:
-		if err := notificationSender.EnableOneBotWS(notify.OneBotWSConfig{
-			ForwardURL:  cfg.OneBot.URL,
-			AccessToken: cfg.OneBot.AccessToken,
-		}); err != nil {
-			logger.Warnf("OneBot 正向 WebSocket 启动失败：%v", err)
-		} else {
-			logger.Infof("OneBot 正向 WebSocket 已启用：%s。", cfg.OneBot.URL)
-		}
-	case config.OneBotModeReverseWS:
-		if err := notificationSender.EnableOneBotWS(notify.OneBotWSConfig{
-			ReverseEnabled: true,
-			ReverseAddr:    cfg.OneBot.ReverseAddr,
-			ReversePath:    cfg.OneBot.ReversePath,
-			AccessToken:    cfg.OneBot.AccessToken,
-		}); err != nil {
-			logger.Warnf("OneBot 反向 WebSocket 启动失败：%v", err)
-		} else {
-			logger.Infof("OneBot 反向 WebSocket 监听 %s%s。", notificationSender.OneBotReverseWSAddr(), cfg.OneBot.ReversePath)
-			if cfg.OneBot.AccessToken == "" {
-				logger.Warnf("OneBot 反向 WebSocket 未配置 access_token，仅接受不带 Origin 的连接。")
-			}
-		}
+		logger.Infof("OneBot 使用 HTTP API：%s（超时 %s）。", cfg.OneBot.URL, cfg.OneBot.Timeout)
 	case config.OneBotModeDisabled:
 		logger.Infof("OneBot QQ 通知未启用。")
 	}
@@ -385,10 +363,7 @@ func (r *runtimeState) stop(ctx context.Context) error {
 
 func (r *runtimeState) close() error {
 	var result error
-	if r.notificationSender != nil {
-		r.notificationSender.Close()
-		r.notificationSender = nil
-	}
+	r.notificationSender = nil
 	if r.store != nil {
 		if err := r.store.Close(); err != nil {
 			result = err

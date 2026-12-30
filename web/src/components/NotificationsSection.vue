@@ -6,6 +6,7 @@ import { useAppStore } from '../app/useAppStore'
 const {
   loading,
   notifications,
+  notificationTip,
   notificationForm,
   editingNotificationId,
   canSaveNotification,
@@ -50,9 +51,9 @@ const {
           :placeholder="notificationTokenPlaceholder(notificationForm.provider)"
         />
       </el-form-item>
-      <el-alert type="info" show-icon :closable="false" class="form-tip-alert">
+      <el-alert v-if="notificationTip" type="info" show-icon :closable="false" class="form-tip-alert">
         <template #title>
-          PushPlus 用 Token 推送；Bark 可填写 App 中的 Token，也可填写自建服务完整推送地址；QQ 会通过服务端配置的 OneBot 服务向绑定的 QQ 号发送私聊消息。
+          {{ notificationTip }}
         </template>
       </el-alert>
       <el-button native-type="submit" type="primary" :icon="Document" :disabled="!canSaveNotification" :loading="loading">

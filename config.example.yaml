@@ -13,19 +13,21 @@ announcement:
   # 控制台公告内容，支持多行 YAML；留空则不显示。
   content: ""
 
+notification:
+  # 通知管理页面“新增通知接口”底部的提示信息，支持多行；留空时使用默认提示文案。
+  tip: ""
+
 onebot:
-  # OneBot 连接方式开关：disabled / http / https / ws / wss / reverse_ws。
-  # http/https 使用 HTTP API；ws/wss 为后端主动连接的正向 WebSocket；
-  # reverse_ws 由后端监听，OneBot 主动连接（默认路径 /onebot/ws）。
+  # OneBot 连接方式开关：disabled / http / https。
   mode: "disabled"
-  # http/https/ws/wss 模式为 OneBot 服务地址；reverse_ws 模式为后端监听地址。
-  # reverse_ws 的 host 可留空表示监听所有网卡。
+  # OneBot HTTP API 服务地址。
   host: "127.0.0.1"
   port: 3000
-  # WebSocket 路径：ws/wss 模式默认 "/"，reverse_ws 模式默认 "/onebot/ws"。
-  ws_path: ""
-  # OneBot 服务端的 access_token（HTTP 与 WebSocket 共用）；未设置可留空。
+  # OneBot 服务端的 access_token；未设置可留空。
   access_token: ""
+  # OneBot HTTP API 请求超时时间，使用 Go duration 格式（例如 5s、15s）。
+  # 留空或设置为 0 时使用默认值 15s。
+  timeout: "15s"
 
 logging:
   # Available levels: info, warn, error. Use "none" to disable application logs.

@@ -69,6 +69,7 @@ function createStore() {
   const notice = ref('')
   const health = ref<Health | null>(null)
   const announcement = ref('')
+  const notificationTip = ref('PushPlus 用 Token 推送；Bark 可填写 App 中的 Token，也可填写自建服务完整推送地址；QQ 会通过服务端配置的 OneBot 服务向绑定的 QQ 号发送私聊消息。')
   const session = ref<SessionSummary | null>(null)
   const mobileNavOpen = ref(false)
   const userAuth = reactive({
@@ -426,6 +427,18 @@ function createStore() {
       announcement.value = (data.content ?? '').trim()
     } catch {
       announcement.value = ''
+    }
+  }
+
+  async function loadNotificationTip() {
+    try {
+      const data = await api.notificationTip()
+      const content = (data.content ?? '').trim()
+      if (content) {
+        notificationTip.value = content
+      }
+    } catch {
+      // 保留默认提示文案
     }
   }
 
@@ -2156,7 +2169,7 @@ function createStore() {
   }
 
   onMounted(async () => {
-    await Promise.all([loadAnnouncement(), initializeUserAuth()])
+    await Promise.all([loadAnnouncement(), loadNotificationTip(), initializeUserAuth()])
   })
 
   onUnmounted(() => {
@@ -2172,6 +2185,7 @@ function createStore() {
     notice,
     health,
     announcement,
+    notificationTip,
     session,
     mobileNavOpen,
     userAuth,

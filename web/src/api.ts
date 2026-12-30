@@ -8,6 +8,10 @@ export interface Announcement {
   content: string
 }
 
+export interface NotificationTip {
+  content: string
+}
+
 export interface SessionSummary {
   status: string
   message: string
@@ -570,6 +574,7 @@ async function request<T>(path: string, options: APIRequestInit = {}): Promise<T
 export const api = {
   health: () => request<Health>('/api/health'),
   announcement: () => request<Announcement>('/api/announcement', { skipUnauthorizedHandler: true }),
+  notificationTip: () => request<NotificationTip>('/api/notification-tip', { skipUnauthorizedHandler: true }),
   startUserQRLogin: () =>
     request<QRLoginStartResponse>('/api/user-auth/qr/start', { method: 'POST', skipUnauthorizedHandler: true }),
   pollUserQRLogin: (payload: QRLoginPollInput) =>

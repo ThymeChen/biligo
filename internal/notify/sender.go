@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/fdcs99/biligo/internal/model"
@@ -37,68 +36,17 @@ type HTTPSender struct {
 	OneBotAPIURL string
 	// OneBotAccessToken 是 OneBot 服务端配置的 access_token，可留空。
 	OneBotAccessToken string
-
-	wsMu sync.Mutex
-	// oneBotWS 管理 OneBot WebSocket 连接；未启用时为 nil。
-	oneBotWS *oneBotWSManager
 }
 
 func NewHTTPSender(client *http.Client) *HTTPSender {
 	if client == nil {
-		client = &http.Client{Timeout: 5 * time.Second}
+		client = &http.Client{Timeout: 15 * time.Second}
 	}
 	return &HTTPSender{
 		client:      client,
 		PushPlusURL: defaultPushPlusURL,
 		BarkBaseURL: defaultBarkBaseURL,
 	}
-}
-
-// EnableOneBotWS 启用 OneBot WebSocket。反向 WS 监听失败会返回错误，
-// 但已配置的正向 WS 仍会启动。
-func (s *HTTPSender) EnableOneBotWS(cfg OneBotWSConfig) error {
-	s.wsMu.Lock()
-	defer s.wsMu.Unlock()
-	if s.oneBotWS != nil {
-		return nil
-	}
-	manager, err := newOneBotWSManager(cfg)
-	if manager.forward != nil || manager.reverse != nil {
-		manager.start()
-		s.oneBotWS = manager
-	}
-	return err
-}
-
-func (s *HTTPSender) Close() {
-	if s == nil {
-		return
-	}
-	s.wsMu.Lock()
-	manager := s.oneBotWS
-	s.oneBotWS = nil
-	s.wsMu.Unlock()
-	if manager != nil {
-		manager.close()
-	}
-}
-
-// OneBotReverseWSAddr 返回反向 WS 实际监听地址，仅启用后非空。
-func (s *HTTPSender) OneBotReverseWSAddr() string {
-	manager := s.currentOneBotWS()
-	if manager == nil {
-		return ""
-	}
-	return manager.reverseAddr()
-}
-
-func (s *HTTPSender) currentOneBotWS() *oneBotWSManager {
-	if s == nil {
-		return nil
-	}
-	s.wsMu.Lock()
-	defer s.wsMu.Unlock()
-	return s.oneBotWS
 }
 
 func (s *HTTPSender) Send(ctx context.Context, notification model.Notification, title string, content string) error {
@@ -158,18 +106,9 @@ func (s *HTTPSender) sendQQ(ctx context.Context, notification model.Notification
 		return errors.New("QQ 号不能为空或格式不正确")
 	}
 	message := title + "\n" + content
-	// WebSocket 已连接时优先使用 WS，避免与 HTTP 双发。
-	if ws := s.currentOneBotWS(); ws != nil {
-		if handled, err := ws.sendPrivateMessage(ctx, qq, message); handled {
-			return err
-		}
-	}
 	base := strings.TrimSpace(s.OneBotAPIURL)
 	if base == "" {
-		if s.currentOneBotWS() != nil {
-			return errors.New("OneBot WebSocket 未连接且未配置 HTTP API，无法发送 QQ 通知")
-		}
-		return errors.New("未配置 OneBot HTTP API 或 WebSocket，无法发送 QQ 通知")
+		return errors.New("未配置 OneBot HTTP API，无法发送 QQ 通知")
 	}
 	payload := map[string]any{
 		"user_id": qq,
